@@ -136,107 +136,326 @@
   </section>
 </main>
 <script>
+
 const $ = id => document.getElementById(id);
 
 async function findAddress(postcode, houseNumber) {
   const q = `${postcode.trim()} ${houseNumber.trim()}`;
   const url = `https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=${encodeURIComponent(q)}&rows=1`;
+
   const response = await fetch(url);
-  if (!response.ok) throw new Error("Adresdienst niet bereikbaar");
+
+  if (!response.ok) {
+    throw new Error("Adresdienst niet bereikbaar");
+  }
+
   const data = await response.json();
   const doc = data.response?.docs?.[0];
-  if (!doc || !doc.centroide_ll) throw new Error(`Adres niet gevonden: ${q}`);
-  const match = doc.centroide_ll.match(/POINT\(([-\d.]+)\s+([-\d.]+)\)/);
-  if (!match) throw new Error(`Geen coördinaten gevonden voor ${q}`);
-  return { lon: Number(match[1]), lat: Number(match[2]) };
-}
 
-async function optimizeRoute(home, customers) {
-  if (customers.length === 0) return { order: [], distance: 0 };
-  const points = [home, ...customers.map(c => c.coords)];
-  if (points.length === 1) return { order: [], distance: 0 };
-
-  const coords = points.map(p => `${p.lon},${p.lat}`).join(";");
-  const url = `https://router.project-osrm.org/trip/v1/driving/${coords}?source=first&roundtrip=true&overview=false&steps=false`;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Routeplanner niet bereikbaar");
-  const data = await response.json();
-  if (data.code !== "Ok" || !data.trips?.length || !data.waypoints?.length) {
-    throw new Error("Geen optimale route gevonden voor deze selectie.");
+  if (!doc || !doc.centroide_ll) {
+    throw new Error(`Adres niet gevonden: ${q}`);
   }
 
-  const ordered = [...customers].sort((a, b) => {
-    const wa = data.waypoints[a.index].waypoint_index;
-    const wb = data.waypoints[b.index].waypoint_index;
-    return wa - wb;
-  });
-  return { order: ordered, distance: data.trips[0].distance / 1000 };
+  const match = doc.centroide_ll.match(/POINT\(([-\d.]+)\s+([-\d.]+)\)/);
+
+  if (!match) {
+    throw new Error(`Geen coördinaten gevonden voor ${q}`);
+  }
+
+  return {
+    lon: Number(match[1]),
+    lat: Number(match[2])
+  };
 }
 
-function showRoute(targetId, title, result) {
+
+// OPTIMALISEER EEN ROUTE AFZONDERLIJK
+async function optimizeRoute(home, customers) {
+  if (customers.length === 0) {
+    return { order: [], distance: 0 };
+  }
+
+  const points = [
+    home,
+    ...customers.map(c => c.coords)
+  ];
+
+  const coords = points
+    .map(p => `${p.lon},${p.lat}`)
+    .join(";");
+
+  const url =
+    `https://router.project-osrm.org/trip/v1/driving/${coords}` +
+    `?source=first&roundtrip=true&overview=false&steps=false`;
+
+  const response = await fetch(url);
+
+  if (!response.ok) {
+    throw new Error("Routeplanner niet bereikbaar");
+  }
+
+  const data = await response.json();
+
+  if (
+    data.code !== "Ok" ||
+    !data.trips?.length ||
+    !Array.isArray(data.waypoints)
+  ) {
+    throw new Error("Geen optimale route gevonden.");
+  }
+
+  // BELANGRIJK:
+  // Gebruik de positie binnen DEZE route.
+  // Niet de oorspronkelijke klantindex uit de hoofdlijst.
+
+  const ordered = customers.map((customer, index) => {
+    const waypoint = data.waypoints[index + 1];
+
+    if (
+      !waypoint ||
+      !Number.isInteger(waypoint.waypoint_index)
+    ) {
+      throw new Error(
+        `Waypoint van ${customer.name} ontbreekt in de routeberekening.`
+      );
+    }
+
+    return {
+      customer,
+      waypointIndex: waypoint.waypoint_index
+    };
+  });
+
+  ordered.sort(
+    (a, b) => a.waypointIndex - b.waypointIndex
+  );
+
+  const distance = data.trips[0].distance;
+
+  if (!Number.isFinite(distance)) {
+    throw new Error("Ongeldige afstand ontvangen van OSRM.");
+  }
+
+  return {
+    order: ordered.map(item => item.customer),
+    distance: distance / 1000
+  };
+}
+
+
+// RESULTAAT TONEN
+function showRoute(targetId, result) {
   const target = $(targetId);
+
   if (!result.order.length) {
-    target.textContent = "Geen klanten geselecteerd voor dit blok.";
+    target.textContent =
+      "Geen klanten geselecteerd voor dit blok.";
     return;
   }
-  const names = ["Thuis", ...result.order.map(c => c.name), "Thuis"].join(" → ");
-  target.innerHTML = `<div class="route-sequence">${names}</div>
-    <div class="route-total">Totale afstand: ${result.distance.toFixed(1).replace(".", ",")} km</div>`;
+
+  const names = [
+    "Thuis",
+    ...result.order.map(c => c.name),
+    "Thuis"
+  ].join(" → ");
+
+  target.innerHTML = `
+    <div class="route-sequence">${names}</div>
+    <div class="route-total">
+      Totale afstand:
+      ${result.distance.toFixed(1).replace(".", ",")} km
+    </div>
+  `;
 }
 
+
+// ÉÉN BLOK BEREKENEN
+async function calculateBlock(
+  blockName,
+  customers,
+  home,
+  targetId,
+  blockProperty
+) {
+  const target = $(targetId);
+
+  const selected = customers.filter(
+    c => c[blockProperty]
+  );
+
+  if (selected.length === 0) {
+    showRoute(targetId, { order: [], distance: 0 });
+    return { success: true };
+  }
+
+  // Controleer of alle geselecteerde adressen geldig zijn.
+  const failedCustomers = selected.filter(c => c.error);
+
+  if (failedCustomers.length > 0) {
+    target.textContent =
+      `Niet berekend. Controleer het adres van: ${
+        failedCustomers.map(c => c.name).join(", ")
+      }.`;
+
+    return { success: false };
+  }
+
+  try {
+    const result = await optimizeRoute(
+      home,
+      selected
+    );
+
+    showRoute(targetId, result);
+
+    return { success: true };
+
+  } catch (error) {
+    target.textContent =
+      `Niet berekend: ${error.message}`;
+
+    return { success: false };
+  }
+}
+
+
+// HOOFDBEREKENING
 $("calculate").addEventListener("click", async () => {
   const button = $("calculate");
   const status = $("status");
+
   const homePostcode = $("postcode-0").value;
   const homeNumber = $("number-0").value;
 
   if (!homePostcode.trim() || !homeNumber.trim()) {
-    status.textContent = "Vul eerst de postcode en het huisnummer bij Thuis in.";
+    status.textContent =
+      "Vul eerst de postcode en het huisnummer bij Thuis in.";
+
     $("postcode-0").focus();
     return;
   }
 
   button.disabled = true;
-  status.textContent = "Thuisadres opzoeken…";
-  $("morning-route").textContent = "Bezig met berekenen…";
-  $("afternoon-route").textContent = "Bezig met berekenen…";
+
+  $("morning-route").textContent =
+    "Bezig met berekenen...";
+
+  $("afternoon-route").textContent =
+    "Bezig met berekenen...";
 
   try {
-    const home = await findAddress(homePostcode, homeNumber);
+    // STAP 1: THUISADRES OPZOEKEN
+
+    status.textContent = "Thuisadres opzoeken...";
+
+    const home = await findAddress(
+      homePostcode,
+      homeNumber
+    );
+
     const customers = [];
+
+    // STAP 2: KLANTADRESSEN OPZOEKEN
 
     for (let i = 1; i <= 6; i++) {
       const postcode = $("postcode-" + i).value;
       const number = $("number-" + i).value;
+
       const morning = $("morning-" + i).checked;
       const afternoon = $("afternoon-" + i).checked;
 
-      if (!postcode.trim() && !number.trim() && !morning && !afternoon) continue;
-      if (!postcode.trim() || !number.trim()) {
-        throw new Error(`Vul postcode en huisnummer van Klant ${i} volledig in.`);
+      // Klanten zonder geselecteerd blok overslaan.
+      if (!morning && !afternoon) {
+        continue;
       }
-      if (!morning && !afternoon) continue;
 
-      status.textContent = `Adres Klant ${i} opzoeken…`;
-      const coords = await findAddress(postcode, number);
-      customers.push({ name: `Klant ${i}`, coords, index: customers.length + 1, morning, afternoon });
+      const customer = {
+        name: `Klant ${i}`,
+        morning,
+        afternoon,
+        coords: null,
+        error: null
+      };
+
+      if (!postcode.trim() || !number.trim()) {
+        customer.error =
+          `Postcode of huisnummer van Klant ${i} ontbreekt.`;
+
+        customers.push(customer);
+        continue;
+      }
+
+      status.textContent =
+        `Adres Klant ${i} opzoeken...`;
+
+      try {
+        customer.coords = await findAddress(
+          postcode,
+          number
+        );
+      } catch (error) {
+        customer.error = error.message;
+      }
+
+      customers.push(customer);
     }
 
-    status.textContent = "Efficiëntste ochtendroute berekenen…";
-    const morningCustomers = customers.filter(c => c.morning);
-    const morningResult = await optimizeRoute(home, morningCustomers);
-    showRoute("morning-route", "Ochtendblok", morningResult);
+    // STAP 3: OCHTENDROUTE BEREKENEN
 
-    status.textContent = "Efficiëntste middagroute berekenen…";
-    const afternoonCustomers = customers.filter(c => c.afternoon);
-    const afternoonResult = await optimizeRoute(home, afternoonCustomers);
-    showRoute("afternoon-route", "Middagblok", afternoonResult);
+    status.textContent =
+      "Ochtendblok optimaliseren...";
 
-    status.textContent = "Beide routes zijn afzonderlijk berekend. Ochtend- en middagblok zijn niet gecombineerd.";
+    const morningResult = await calculateBlock(
+      "Ochtendblok",
+      customers,
+      home,
+      "morning-route",
+      "morning"
+    );
+
+    // STAP 4: MIDDAGROUTE BEREKENEN
+    // Deze berekening wordt altijd afzonderlijk uitgevoerd.
+
+    status.textContent =
+      "Middagblok optimaliseren...";
+
+    const afternoonResult = await calculateBlock(
+      "Middagblok",
+      customers,
+      home,
+      "afternoon-route",
+      "afternoon"
+    );
+
+    // STAP 5: EINDSTATUS
+
+    if (morningResult.success && afternoonResult.success) {
+      status.textContent =
+        "Beide routes zijn afzonderlijk berekend. " +
+        "Ochtend- en middagblok zijn niet gecombineerd.";
+    } else if (!morningResult.success && !afternoonResult.success) {
+      status.textContent =
+        "Beide routes konden niet volledig worden berekend. " +
+        "Controleer de meldingen bij de routes.";
+    } else if (!morningResult.success) {
+      status.textContent =
+        "Middagroute berekend. Ochtendroute bevat een fout.";
+    } else {
+      status.textContent =
+        "Ochtendroute berekend. Middagroute bevat een fout.";
+    }
+
   } catch (error) {
-    status.textContent = error.message || "Er ging iets mis bij het berekenen van de routes.";
-    if ($("morning-route").textContent === "Bezig met berekenen…") $("morning-route").textContent = "Niet berekend.";
-    if ($("afternoon-route").textContent === "Bezig met berekenen…") $("afternoon-route").textContent = "Niet berekend.";
+    status.textContent =
+      error.message ||
+      "Er ging iets mis bij het berekenen van de routes.";
+
+    $("morning-route").textContent =
+      "Niet berekend.";
+
+    $("afternoon-route").textContent =
+      "Niet berekend.";
+
   } finally {
     button.disabled = false;
   }
