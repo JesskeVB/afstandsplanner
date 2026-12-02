@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Afstandsplanner</title>
+  <style>
+    :root { font-family: Inter, "Segoe UI", Arial, sans-serif; color: #172033; background: #f3f6fb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 18px; }
+    main { max-width: 1120px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    .intro { color: #647084; margin: 0 0 24px; }
+    .panel { background: white; border: 1px solid #e3e9f2; border-radius: 16px; padding: 22px; box-shadow: 0 8px 28px #1720330b; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 850px; }
+    th { text-align: left; color: #667085; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; padding: 12px 10px; border-bottom: 1px solid #e8edf4; }
+    td { padding: 13px 10px; border-bottom: 1px solid #eef1f6; vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    .place { font-weight: 650; width: 110px; }
+    .home td { background: #f7f9fc; }
+    input[type="text"] { width: 100%; min-width: 100px; border: 1px solid #d5dce7; border-radius: 8px; padding: 10px 11px; font: inherit; outline: none; }
+    input[type="text"]:focus { border-color: #3478e5; box-shadow: 0 0 0 3px #3478e51a; }
+    .check { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    input[type="checkbox"] { width: 17px; height: 17px; accent-color: #2563eb; }
+    .distance { min-width: 175px; font-weight: 700; white-space: nowrap; }
+    .distance-label { display: block; color: #667085; font-size: 11px; font-weight: 500; margin-bottom: 3px; }
+    .distance-value { display: block; }
+    .muted { color: #98a2b3; font-weight: 400; }
+    .actions { display: flex; align-items: center; gap: 14px; margin-top: 20px; flex-wrap: wrap; }
+    button { border: 0; border-radius: 9px; background: #2563eb; color: white; padding: 12px 19px; font: inherit; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #status { color: #667085; font-size: 13px; }
+    .route-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
+    .route-card { border: 1px solid #e3e9f2; border-radius: 12px; padding: 16px; background: #fbfcfe; min-width: 0; }
+    .route-card h2 { margin: 0 0 10px; font-size: 17px; }
+    .route-output { color: #475467; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+    .route-total { font-weight: 700; color: #172033; margin-top: 8px; }
+    .route-sequence { font-weight: 600; color: #2457a6; }
+    .note { margin: 18px 2px 0; color: #7a8495; font-size: 12px; line-height: 1.5; }
+    @media (max-width: 700px) { .route-results { grid-template-columns: 1fr; } }\n    @media (max-width: 600px) { body { padding: 20px 10px; } .panel { padding: 14px; } h1 { font-size: 23px; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Afstandsplanner</h1>
+  <p class="intro">Vul het thuisadres en maximaal zes klantadressen in. Bereken de efficiëntste route apart voor het ochtendblok en het middagblok.</p>
+  <section class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Locatie</th>
+            <th>Postcode</th>
+            <th>Huisnummer</th>
+            <th>Ochtendblok</th>
+            <th>Middagblok</th>
+            <th>Afstand vorige → huidige locatie</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="home">
+            <td class="place">Thuis</td>
+            <td><input id="postcode-0" type="text" placeholder="1234 AB" autocomplete="postal-code"></td>
+            <td><input id="number-0" type="text" placeholder="12" autocomplete="address-line2"></td>
+            <td colspan="2" class="muted">Startadres</td>
+            <td class="distance"><span class="distance-label">Vertrekpunt</span><span class="distance-value">—</span></td>
+          </tr>
+          <tr>
+            <td class="place">Klant 1</td>
+            <td><input id="postcode-1" type="text" placeholder="Postcode"></td>
+            <td><input id="number-1" type="text" placeholder="Huisnr."></td>
+            <td><label class="check"><input id="morning-1" type="checkbox"> Ochtendblok</label></td>
+            <td><label class="check"><input id="afternoon-1" type="checkbox"> Middagblok</label></td>
+            <td class="distance"><span class="distance-label" id="label-1">Afstand Thuis → Klant 1</span><span class="distance-value" id="distance-1">—</span></td>
+          </tr>
+          <tr>
+            <td class="place">Klant 2</td>
+            <td><input id="postcode-2" type="text" placeholder="Postcode"></td>
+            <td><input id="number-2" type="text" placeholder="Huisnr."></td>
+            <td><label class="check"><input id="morning-2" type="checkbox"> Ochtendblok</label></td>
+            <td><label class="check"><input id="afternoon-2" type="checkbox"> Middagblok</label></td>
+            <td class="distance"><span class="distance-label" id="label-2">Afstand Klant 1 → Klant 2</span><span class="distance-value" id="distance-2">—</span></td>
+          </tr>
+          <tr>
+            <td class="place">Klant 3</td>
+            <td><input id="postcode-3" type="text" placeholder="Postcode"></td>
+            <td><input id="number-3" type="text" placeholder="Huisnr."></td>
+            <td><label class="check"><input id="morning-3" type="checkbox"> Ochtendblok</label></td>
+            <td><label class="check"><input id="afternoon-3" type="checkbox"> Middagblok</label></td>
+            <td class="distance"><span class="distance-label" id="label-3">Afstand Klant 2 → Klant 3</span><span class="distance-value" id="distance-3">—</span></td>
+          </tr>
+          <tr>
+            <td class="place">Klant 4</td>
+            <td><input id="postcode-4" type="text" placeholder="Postcode"></td>
+            <td><input id="number-4" type="text" placeholder="Huisnr."></td>
+            <td><label class="check"><input id="morning-4" type="checkbox"> Ochtendblok</label></td>
+            <td><label class="check"><input id="afternoon-4" type="checkbox"> Middagblok</label></td>
+            <td class="distance"><span class="distance-label" id="label-4">Afstand Klant 3 → Klant 4</span><span class="distance-value" id="distance-4">—</span></td>
+          </tr>
+          <tr>
+            <td class="place">Klant 5</td>
+            <td><input id="postcode-5" type="text" placeholder="Postcode"></td>
+            <td><input id="number-5" type="text" placeholder="Huisnr."></td>
+            <td><label class="check"><input id="morning-5" type="checkbox"> Ochtendblok</label></td>
+            <td><label class="check"><input id="afternoon-5" type="checkbox"> Middagblok</label></td>
+            <td class="distance"><span class="distance-label" id="label-5">Afstand Klant 4 → Klant 5</span><span class="distance-value" id="distance-5">—</span></td>
+          </tr>
+          <tr>
+            <td class="place">Klant 6</td>
+            <td><input id="postcode-6" type="text" placeholder="Postcode"></td>
+            <td><input id="number-6" type="text" placeholder="Huisnr."></td>
+            <td><label class="check"><input id="morning-6" type="checkbox"> Ochtendblok</label></td>
+            <td><label class="check"><input id="afternoon-6" type="checkbox"> Middagblok</label></td>
+            <td class="distance"><span class="distance-label" id="label-6">Afstand Klant 4 → Klant 6</span><span class="distance-value" id="distance-6">—</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button id="calculate" type="button">Bereken efficiëntste routes</button>
+      <span id="status" role="status">Ochtendblok en middagblok worden apart berekend.</span>
+    </div>
+    <div class="route-results">
+      <section class="route-card">
+        <h2>Ochtendblok</h2>
+        <div id="morning-route" class="route-output">Nog geen route berekend.</div>
+      </section>
+      <section class="route-card">
+        <h2>Middagblok</h2>
+        <div id="afternoon-route" class="route-output">Nog geen route berekend.</div>
+      </section>
+    </div>
+    <p class="note">De ochtend- en middagroute worden afzonderlijk geoptimaliseerd en nooit gecombineerd. Beide routes starten én eindigen bij Thuis. Alleen klanten die het betreffende blok hebben aangevinkt, worden meegenomen. Adressen via PDOK; routeoptimalisatie en afstanden via OSRM. Internetverbinding vereist, geen API-sleutel nodig.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+async function findAddress(postcode, houseNumber) {
+  const q = `${postcode.trim()} ${houseNumber.trim()}`;
+  const url = `https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?q=${encodeURIComponent(q)}&rows=1`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Adresdienst niet bereikbaar");
+  const data = await response.json();
+  const doc = data.response?.docs?.[0];
+  if (!doc || !doc.centroide_ll) throw new Error(`Adres niet gevonden: ${q}`);
+  const match = doc.centroide_ll.match(/POINT\(([-\d.]+)\s+([-\d.]+)\)/);
+  if (!match) throw new Error(`Geen coördinaten gevonden voor ${q}`);
+  return { lon: Number(match[1]), lat: Number(match[2]) };
+}
+
+async function optimizeRoute(home, customers) {
+  if (customers.length === 0) return { order: [], distance: 0 };
+  const points = [home, ...customers.map(c => c.coords)];
+  if (points.length === 1) return { order: [], distance: 0 };
+
+  const coords = points.map(p => `${p.lon},${p.lat}`).join(";");
+  const url = `https://router.project-osrm.org/trip/v1/driving/${coords}?source=first&roundtrip=true&overview=false&steps=false`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Routeplanner niet bereikbaar");
+  const data = await response.json();
+  if (data.code !== "Ok" || !data.trips?.length || !data.waypoints?.length) {
+    throw new Error("Geen optimale route gevonden voor deze selectie.");
+  }
+
+  const ordered = [...customers].sort((a, b) => {
+    const wa = data.waypoints[a.index].waypoint_index;
+    const wb = data.waypoints[b.index].waypoint_index;
+    return wa - wb;
+  });
+  return { order: ordered, distance: data.trips[0].distance / 1000 };
+}
+
+function showRoute(targetId, title, result) {
+  const target = $(targetId);
+  if (!result.order.length) {
+    target.textContent = "Geen klanten geselecteerd voor dit blok.";
+    return;
+  }
+  const names = ["Thuis", ...result.order.map(c => c.name), "Thuis"].join(" → ");
+  target.innerHTML = `<div class="route-sequence">${names}</div>
+    <div class="route-total">Totale afstand: ${result.distance.toFixed(1).replace(".", ",")} km</div>`;
+}
+
+$("calculate").addEventListener("click", async () => {
+  const button = $("calculate");
+  const status = $("status");
+  const homePostcode = $("postcode-0").value;
+  const homeNumber = $("number-0").value;
+
+  if (!homePostcode.trim() || !homeNumber.trim()) {
+    status.textContent = "Vul eerst de postcode en het huisnummer bij Thuis in.";
+    $("postcode-0").focus();
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Thuisadres opzoeken…";
+  $("morning-route").textContent = "Bezig met berekenen…";
+  $("afternoon-route").textContent = "Bezig met berekenen…";
+
+  try {
+    const home = await findAddress(homePostcode, homeNumber);
+    const customers = [];
+
+    for (let i = 1; i <= 6; i++) {
+      const postcode = $("postcode-" + i).value;
+      const number = $("number-" + i).value;
+      const morning = $("morning-" + i).checked;
+      const afternoon = $("afternoon-" + i).checked;
+
+      if (!postcode.trim() && !number.trim() && !morning && !afternoon) continue;
+      if (!postcode.trim() || !number.trim()) {
+        throw new Error(`Vul postcode en huisnummer van Klant ${i} volledig in.`);
+      }
+      if (!morning && !afternoon) continue;
+
+      status.textContent = `Adres Klant ${i} opzoeken…`;
+      const coords = await findAddress(postcode, number);
+      customers.push({ name: `Klant ${i}`, coords, index: customers.length + 1, morning, afternoon });
+    }
+
+    status.textContent = "Efficiëntste ochtendroute berekenen…";
+    const morningCustomers = customers.filter(c => c.morning);
+    const morningResult = await optimizeRoute(home, morningCustomers);
+    showRoute("morning-route", "Ochtendblok", morningResult);
+
+    status.textContent = "Efficiëntste middagroute berekenen…";
+    const afternoonCustomers = customers.filter(c => c.afternoon);
+    const afternoonResult = await optimizeRoute(home, afternoonCustomers);
+    showRoute("afternoon-route", "Middagblok", afternoonResult);
+
+    status.textContent = "Beide routes zijn afzonderlijk berekend. Ochtend- en middagblok zijn niet gecombineerd.";
+  } catch (error) {
+    status.textContent = error.message || "Er ging iets mis bij het berekenen van de routes.";
+    if ($("morning-route").textContent === "Bezig met berekenen…") $("morning-route").textContent = "Niet berekend.";
+    if ($("afternoon-route").textContent === "Bezig met berekenen…") $("afternoon-route").textContent = "Niet berekend.";
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
